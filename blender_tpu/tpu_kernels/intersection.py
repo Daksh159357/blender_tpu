@@ -14,9 +14,8 @@ def slab(o, inv_d, bmin, bmax, tmax):
     return near <= far
 
 
-def moller_trumbore(o, d, p0, p1, p2):
+def moller_trumbore(o, d, p0, e1, e2):
     """One ray vs K triangles ([K,3] each) -> t (inf on miss), u, v."""
-    e1, e2 = p1 - p0, p2 - p0
     pv = jnp.cross(d, e2)
     det = jnp.sum(e1 * pv, -1)
     ok = jnp.abs(det) > 1e-30

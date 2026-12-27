@@ -53,4 +53,30 @@ def build_bvh(lo, hi, leaf_size=4):
     skip[skip == len(skip)] = -1
     nodes = dict(bmin=np.array(bmin, np.float32), bmax=np.array(bmax, np.float32), skip=skip,
                  first=np.array(first, np.int32), count=np.array(count, np.int32))
+    nodes["links"] = octant_links(nodes)
     return nodes, np.array(order, np.int32)
+
+
+def octant_links(nodes):
+    """[N,8,2] (next on box hit, next on miss/leaf) per ray-sign octant, near child first.
+
+    Octant bit a is set when the ray direction is negative on axis a.
+    """
+    n = len(nodes["skip"])
+    out = np.full((n, 8, 2), -1, np.int32)
+    centre = nodes["bmin"] + nodes["bmax"]
+    for octant in range(8):
+        stack = [(0, -1)]
+        while stack:
+            i, after = stack.pop()
+            if nodes["count"][i]:
+                out[i, octant] = after, after
+                continue
+            a = i + 1
+            b = int(nodes["skip"][a])
+            axis = int(np.argmax(np.abs(centre[a] - centre[b])))
+            if (centre[a, axis] > centre[b, axis]) != bool(octant >> axis & 1):
+                a, b = b, a
+            out[i, octant] = a, after
+            stack += [(a, b), (b, after)]
+    return out

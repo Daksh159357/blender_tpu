@@ -59,7 +59,7 @@ def test_furnace_convex_lambert_equals_albedo():
                           world=np.float32([1, 1, 1]))
         man = SceneMemoryManager(); man.update(scene)
         img = render(man, RenderSettings(width=8, height=8, spp=32, max_depth=4, rr_start=1))
-        assert img["stats"] == dict(overflow=0, nonfinite=0)
+        assert img["stats"]["overflow"] == img["stats"]["nonfinite"] == 0
         assert abs(img["rgb"].mean() - 0.5) < 0.01, img["rgb"].mean()
 
 
@@ -82,12 +82,12 @@ def test_dirty_updates_and_roundtrip(tmp_path):
     assert set(man.update(scene)) == {"static", "transforms", "camera", "lights"}
     assert man.update(scene) == []
     scene.instances.matrix_world[1, 2, 3] += 0.5
-    before = man.resident[0]["vertices"]
+    before = man.resident[0]["tri9"]
     assert man.update(scene) == ["transforms"]
-    assert man.resident[0]["vertices"] is before
+    assert man.resident[0]["tri9"] is before
     scene.materials[0, 0] = 0.1            # static-only edit must keep camera and lights resident
     man.update(scene)
-    assert {"camera", "lights", "tlas_skip", "vertices"} <= set(man.resident[0])
+    assert {"camera", "lights", "tlas_links", "tri9"} <= set(man.resident[0])
     scene.save(tmp_path / "s.npz")
     assert ScenePack.load(tmp_path / "s.npz").hashes() == scene.hashes()
 
@@ -97,3 +97,14 @@ def test_wide_bvh_keeps_every_primitive():
     nodes, order = build_bvh(lo, lo + .1)
     w = collapse_to_wide(nodes)
     assert w["count"].sum() == 57 == len(set(order.tolist()))
+
+
+def test_octant_links_visit_every_node_once():
+    lo = np.random.default_rng(3).random((200, 3))
+    nodes, _ = build_bvh(lo, lo + .05)
+    for octant in range(8):
+        i, seen = 0, []
+        while i >= 0:
+            seen.append(i)
+            i = int(nodes["links"][i, octant, 0])
+        assert sorted(seen) == list(range(len(nodes["skip"])))

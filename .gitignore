@@ -3,3 +3,4 @@ __pycache__/
 *.exr
 *.npz
 .pytest_cache/
+.jax_cache/

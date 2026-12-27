@@ -27,19 +27,19 @@ def _offset(p, ng, direction, scale):
 def _surface(scene, h, o, d):
     tri, inst = jnp.maximum(h["tri"], 0), jnp.maximum(h["inst"], 0)
     M, N = scene["matrix"][inst], scene["normal_matrix"][inst]
-    p_obj = scene["vertices"][scene["triangles"][tri]]
+    p0, e1, e2 = scene["tri9"][tri].reshape(3, 3)
     w = jnp.stack([1 - h["u"] - h["v"], h["u"], h["v"]])
     # rebuild position from barycentrics: far more accurate than o + t*d
-    local = w @ p_obj
+    local = p0 + h["u"] * e1 + h["v"] * e2
     p = M[:3, :3] @ local + M[:3, 3]
-    ng = N @ jnp.cross(p_obj[1] - p_obj[0], p_obj[2] - p_obj[0])
+    ng = N @ jnp.cross(e1, e2)
     ng = ng / jnp.maximum(jnp.linalg.norm(ng), 1e-30)
     ng = jnp.where(jnp.dot(ng, d) > 0, -ng, ng)
     ns = N @ (w @ scene["normals"][tri])
     ns = ns / jnp.maximum(jnp.linalg.norm(ns), 1e-30)
     ns = jnp.where(jnp.dot(ns, ng) < 0, -ns, ns)
     # magnitude of the terms that went into p, for the ray offset
-    scale = jnp.max(jnp.abs(M[:3, :3]) @ jnp.max(jnp.abs(p_obj), axis=0) + jnp.abs(M[:3, 3]))
+    scale = jnp.max(jnp.abs(M[:3, :3]) @ (jnp.abs(p0) + jnp.abs(e1) + jnp.abs(e2)) + jnp.abs(M[:3, 3]))
     return p, ng, ns, w @ scene["uvs"][tri], scene["material_ids"][tri], scale
 
 
@@ -78,7 +78,7 @@ def trace_path(scene, pixel, sample, seed, width, height, max_depth, rr_start, m
     three = jnp.zeros(3, jnp.float32)
 
     def bounce(c, depth):
-        o, d, thr, rad, alive, key, overflow = c
+        o, d, thr, rad, alive, key, overflow, visits = c
         key, sub = jax.random.split(key)
         u = jax.random.uniform(sub, (8,))
         h = trace(scene, o, d, _FAR, alive, max_steps)
@@ -110,14 +110,15 @@ def trace_path(scene, pixel, sample, seed, width, height, max_depth, rr_start, m
         o = jnp.where(found, _offset(p, ng, wi, scale), o)
         d = jnp.where(found, wi, d)
         overflow = overflow | h["overflow"] | sh["overflow"]
-        return (o, d, thr_new, rad, alive_new, key, overflow), aov
+        visits = visits + h["steps"] + sh["steps"]
+        return (o, d, thr_new, rad, alive_new, key, overflow, visits), aov
 
-    init = (o, d, jnp.ones(3, jnp.float32), three, jnp.bool_(True), key, jnp.bool_(False))
+    init = (o, d, jnp.ones(3, jnp.float32), three, jnp.bool_(True), key, jnp.bool_(False), jnp.int32(0))
     carry, aovs = jax.lax.scan(bounce, init, jnp.arange(max_depth))
-    rad, overflow = carry[3], carry[6]
+    rad, overflow, visits = carry[3], carry[6], carry[7]
     finite = jnp.all(jnp.isfinite(rad))
     first = jax.tree.map(lambda a: a[0], aovs)
-    return jnp.where(finite, rad, 0.0), first, overflow, ~finite
+    return jnp.where(finite, rad, 0.0), first, overflow, ~finite, visits
 
 
 @functools.partial(jax.jit, static_argnames=("width", "height", "spp", "max_depth", "rr_start", "max_steps"))
@@ -127,16 +128,16 @@ def render_batch(scene, pixels, first_sample, seed, width, height, spp, max_dept
     r = pixels.shape[0]
 
     def one(c, s):
-        sums, overflow, bad = c
-        rad, aov, ov, nf = trace_all(scene, pixels, first_sample + s, seed, width, height,
+        sums, overflow, bad, visits = c
+        rad, aov, ov, nf, nv = trace_all(scene, pixels, first_sample + s, seed, width, height,
                                      max_depth, rr_start, max_steps)
         sums = tuple(acc.add(a, x) for a, x in zip(sums, (rad,) + aov))
-        return (sums, overflow + ov.sum(), bad + nf.sum()), None
+        return (sums, overflow + ov.sum(), bad + nf.sum(), visits + nv.sum()), None
 
     shapes = [(r, 3), (r, 3), (r, 3), (r,), (r,)]
-    init = (tuple(acc.init(s) for s in shapes), jnp.int32(0), jnp.int32(0))
-    (sums, overflow, bad), _ = jax.lax.scan(one, init, jnp.arange(spp))
+    init = (tuple(acc.init(s) for s in shapes), jnp.int32(0), jnp.int32(0), jnp.int32(0))
+    (sums, overflow, bad, visits), _ = jax.lax.scan(one, init, jnp.arange(spp))
     names = ("rgb", "albedo", "normal", "depth", "roughness")
     out = {n: s[0] for n, s in zip(names, sums)}
-    out.update(overflow=overflow, nonfinite=bad)
+    out.update(overflow=overflow, nonfinite=bad, node_visits=visits)
     return out

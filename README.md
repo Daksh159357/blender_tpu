@@ -5,6 +5,14 @@ Physically based path tracer in Python + JAX for Blender scenes. Standalone pipe
 **Status:** tested on CPU JAX only. Not yet run on a TPU, and the Blender exporter has only been run
 against a fake depsgraph, not real Blender.
 
+## Run on free Colab TPU
+[Open the notebook in Colab](https://colab.research.google.com/github/Daksh159357/blender_tpu/blob/main/notebooks/colab_tpu.ipynb)
+and select the v5e-1 TPU runtime. Free-tier availability and limits are set by Google and can change.
+
+This renders final frames outside Blender. It does **not** make Blender's viewport or editing smoother.
+
+The math is written out in [docs/MATH.md](docs/MATH.md).
+
 ## Use
 
 ```bash
@@ -25,6 +33,12 @@ Blender's bundled Python only needs NumPy for export.
 Multiple local devices each hold a full copy of the scene and take different pixel chunks.
 Check `overflow` and `nonfinite` in the report: both should be 0.
 `t_compile` is the first call, so it includes one full render.
+
+## Speed changes since the first commit
+Near-child-first traversal (8 octant link tables), packed node and triangle arrays (fewer gathers),
+Z-order pixel chunks and a persistent XLA compile cache. Warm render on one CPU core (64x64, 8 spp,
+about 32k triangles): 11.1 s before, 9.6 s after. **TPU speed has not been measured.**
+The device-resident buffers are now pre-baked triangles (`tri9`) instead of indexed vertices.
 
 ## v0.1 limits
 - Materials: Lambert + GGX from Principled (base color + base texture, metallic, roughness, IOR,

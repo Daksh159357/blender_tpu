@@ -20,23 +20,26 @@ def trace(scene, o, d, tmax, active, max_steps, any_hit=False):
         ro = jnp.where(low, inv[:3, :3] @ o + inv[:3, 3], o)
         rd = jnp.where(low, inv[:3, :3] @ d, d)
         pick = lambda k: jnp.where(low, scene["blas_" + k][node], scene["tlas_" + k][node])
-        skip, first, count = pick("skip"), pick("first"), pick("count")
-        hit = slab(ro, safe_inverse(rd), pick("bmin"), pick("bmax"), s["t"])
+        box, (first, count) = pick("box"), pick("leaf")
+        octant = jnp.sum((rd < 0) * jnp.array([1, 2, 4]))
+        on_hit, on_miss = jnp.where(low, scene["blas_links"][node, octant],
+                                    scene["tlas_links"][node, octant])
+        hit = slab(ro, safe_inverse(rd), box[:3], box[3:], s["t"])
         leaf = hit & (count > 0)
 
         # leaf triangles: fixed LEAF_SIZE, masked
         k = jnp.arange(LEAF_SIZE)
-        ids = jnp.minimum(first + k, scene["triangles"].shape[0] - 1)
-        p = scene["vertices"][scene["triangles"][ids]]
-        t, u, v = moller_trumbore(ro, rd, p[:, 0], p[:, 1], p[:, 2])
+        ids = jnp.minimum(first + k, scene["tri9"].shape[0] - 1)
+        tri = scene["tri9"][ids]
+        t, u, v = moller_trumbore(ro, rd, tri[:, 0:3], tri[:, 3:6], tri[:, 6:9])
         t = jnp.where(leaf & low & (k < count), t, jnp.inf)
         b = jnp.argmin(t)
         better = t[b] < s["t"]
 
         enter = leaf & ~low
-        nxt = jnp.where(hit & (count == 0), node + 1, skip)
+        nxt = jnp.where(hit & (count == 0), on_hit, on_miss)
         nxt = jnp.where(enter, scene["mesh_root"][scene["mesh_id"][first]], nxt)
-        ret = jnp.where(enter, skip, s["ret"])
+        ret = jnp.where(enter, on_miss, s["ret"])
         new_inst = jnp.where(enter, first, inst)
         leave = low & (nxt < 0)                           # BLAS finished -> resume TLAS
         nxt = jnp.where(leave, ret, nxt)
@@ -55,4 +58,4 @@ def trace(scene, o, d, tmax, active, max_steps, any_hit=False):
                 u=jnp.float32(0), v=jnp.float32(0))
     s = jax.lax.while_loop(cond, body, init)
     return dict(t=s["t"], tri=s["tri"], inst=s["hinst"], u=s["u"], v=s["v"],
-                overflow=s["node"] >= 0)
+                overflow=s["node"] >= 0, steps=s["steps"])
