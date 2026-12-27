@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "blender-tpu"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = ["numpy", "jax"]
+
+[project.optional-dependencies]
+tpu = ["jax[tpu]"]
+test = ["pytest"]
+
+[tool.setuptools.packages.find]
+include = ["blender_tpu*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
