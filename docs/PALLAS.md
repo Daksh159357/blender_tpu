@@ -8,8 +8,8 @@ Order of expected pain:
    so finished rays still pay for every step. Each step does data-dependent gathers from HBM
    (node, then 4 triangles), which XLA cannot fuse or prefetch.
    - First try in XLA: compact/sort live rays between bounces, and sort by direction octant.
-   - Pallas: a packet-traversal kernel with the top BVH levels held in VMEM, using `wide_bvh.py`'s
-     4-wide SoA nodes. A custom kernel does not remove the random-access problem; packets and locality do.
+   - Pallas: a packet-traversal kernel with the top BVH levels held in VMEM, using the
+     wide SoA nodes from `wide_bvh.py`. A custom kernel does not remove the random-access problem; packets and locality do.
 2. **Leaf Moller-Trumbore.** Regular [rays x LEAF_SIZE] FP32 arithmetic. The easiest, self-contained first
    kernel once triangles are pre-gathered. Benefit is limited if gathers dominate.
 3. **Shadow rays.** A second full traversal per bounce. A separate any-hit kernel with a smaller state

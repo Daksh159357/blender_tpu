@@ -40,6 +40,18 @@ Z-order pixel chunks and a persistent XLA compile cache. Warm render on one CPU 
 about 32k triangles): 11.1 s before, 9.6 s after. **TPU speed has not been measured.**
 The device-resident buffers are now pre-baked triangles (`tri9`) instead of indexed vertices.
 
+## Wide BVH
+`--bvh-width` (default 4). Warm render, one CPU core, 64x64, 4 spp, about 32k triangles:
+
+| Width | 2 | 4 | 8 | 16 |
+|---|---|---|---|---|
+| Seconds | 4.7 | 3.0 | 3.2 | 4.1 |
+
+The best width on TPU may differ. The Colab notebook measures it.
+
+For scale: the separate [TPU-RTX](https://github.com/ZaychikLiu/tpu-rtx) project, with custom Pallas
+kernels on TPU v5p, reports multi-bounce path tracing about 100x slower than an H100 on one Blender scene.
+
 ## v0.1 limits
 - Materials: Lambert + GGX from Principled (base color + base texture, metallic, roughness, IOR,
   emission) and Emission. No transmission, SSS, coat, sheen, alpha, normal maps or HDRI. See `ScenePack.warnings`.
@@ -47,7 +59,7 @@ The device-resident buffers are now pre-baked triangles (`tri9`) instead of inde
   Emissive meshes and world are BSDF-sampled only, so small emitters are noisy. No MIS yet.
 - Motion blur, ortho cameras and motion vectors are not implemented.
 - Geometry edits rebuild and re-upload the whole static group.
-- `wide_bvh.py` is built and tested but not used by traversal. `neural/` is an interface stub.
+- `neural/` is an interface stub.
 - Images will not match Cycles exactly.
 
 ## Verification (`tests/`)

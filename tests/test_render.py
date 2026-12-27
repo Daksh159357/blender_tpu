@@ -1,5 +1,5 @@
 import dataclasses
-import jax, jax.numpy as jnp, numpy as np
+import jax, jax.numpy as jnp, numpy as np, pytest
 from blender_tpu.demo import sphere, quad, translate, camera, demo_scene
 from blender_tpu.scene_compiler.scene_pack import Mesh, Instances, ScenePack, LIGHT_COLS
 from blender_tpu.acceleration.bvh_builder import build_bvh
@@ -21,10 +21,11 @@ def _tri():
                 np.zeros((1, 3, 2), np.float32), np.int32([0]))
 
 
-def test_triangle_and_sphere_against_reference():
+@pytest.mark.parametrize("width", [2, 4, 8])
+def test_triangle_and_sphere_against_reference(width):
     scene = ScenePack([_tri(), sphere(32, 64)], Instances.create(
         [0, 1], [translate(-2, 0, 0), translate(1.5, 0.5, 0)]), _mat(), camera())
-    man = SceneMemoryManager(); man.update(scene)
+    man = SceneMemoryManager(width=width); man.update(scene)
     rng = np.random.default_rng(1)
     n = 64
     o = np.tile([0.0, -6, 0], (n, 1)) + rng.normal(0, .2, (n, 3))
@@ -87,7 +88,7 @@ def test_dirty_updates_and_roundtrip(tmp_path):
     assert man.resident[0]["tri9"] is before
     scene.materials[0, 0] = 0.1            # static-only edit must keep camera and lights resident
     man.update(scene)
-    assert {"camera", "lights", "tlas_links", "tri9"} <= set(man.resident[0])
+    assert {"camera", "lights", "tlas_wbox", "tri9"} <= set(man.resident[0])
     scene.save(tmp_path / "s.npz")
     assert ScenePack.load(tmp_path / "s.npz").hashes() == scene.hashes()
 
@@ -96,7 +97,17 @@ def test_wide_bvh_keeps_every_primitive():
     lo = np.random.default_rng(0).random((57, 3))
     nodes, order = build_bvh(lo, lo + .1)
     w = collapse_to_wide(nodes)
-    assert w["count"].sum() == 57 == len(set(order.tolist()))
+    assert w["count"][w["count"] > 0].sum() == 57 == len(set(order.tolist()))
+
+
+def test_wide_refit_keeps_shapes():
+    """Moving instances must not change array shapes (no recompile)."""
+    scene = demo_scene()
+    man = SceneMemoryManager(width=8); man.update(scene)
+    shapes = {k: v.shape for k, v in man.resident[0].items()}
+    scene.instances.matrix_world[1, 0, 3] += 3
+    assert man.update(scene) == ["transforms"]
+    assert shapes == {k: v.shape for k, v in man.resident[0].items()}
 
 
 def test_octant_links_visit_every_node_once():

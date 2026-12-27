@@ -1,14 +1,12 @@
-"""Collapse a binary BVH into 4-wide SoA nodes.
+"""Collapse a binary BVH into W-wide SoA nodes (used when SceneMemoryManager(width > 2)).
 
-PROTOTYPE for v0.2: traversal.py does NOT use this yet. Fixed child count means one masked
-[4,3] slab test per step, which maps well to a Pallas kernel.
-child >= 0: wide node index; child < 0 with count>0: leaf; count == 0 and child < 0: empty.
+Per child slot: count == 0 inner (ref = node), count > 0 leaf (ref = first), count == -1 empty.
 """
 import numpy as np
 
 
-def collapse_to_wide(nodes, width=4):
-    child, count, bmin, bmax = [], [], [], []
+def collapse_to_wide(nodes, width=8):
+    ref, count, box = [], [], []
 
     def kids(i):
         return [i + 1, int(nodes["skip"][i + 1])]
@@ -18,10 +16,9 @@ def collapse_to_wide(nodes, width=4):
         return d[0] * d[1] + d[1] * d[2] + d[2] * d[0]
 
     def rec(i):
-        out = len(child)
-        child.append([-1] * width); count.append([0] * width)
-        bmin.append(np.full((width, 3), np.inf, np.float32))
-        bmax.append(np.full((width, 3), -np.inf, np.float32))
+        out = len(ref)
+        ref.append([0] * width); count.append([-1] * width)
+        box.append(np.zeros((width, 6), np.float32))
         slots = [i] if nodes["count"][i] else kids(i)
         while len(slots) < width:
             inner = [s for s in slots if not nodes["count"][s]]
@@ -30,13 +27,18 @@ def collapse_to_wide(nodes, width=4):
             s = max(inner, key=area)
             slots.remove(s); slots.extend(kids(s))
         for k, s in enumerate(slots):
-            bmin[out][k], bmax[out][k] = nodes["bmin"][s], nodes["bmax"][s]
+            box[out][k] = np.concatenate([nodes["bmin"][s], nodes["bmax"][s]])
             if nodes["count"][s]:
-                child[out][k], count[out][k] = -int(nodes["first"][s]) - 1, int(nodes["count"][s])
+                ref[out][k], count[out][k] = int(nodes["first"][s]), int(nodes["count"][s])
             else:
-                child[out][k] = rec(s)
+                ref[out][k], count[out][k] = rec(s), 0
         return out
 
     rec(0)
-    return dict(child=np.array(child, np.int32), count=np.array(count, np.int32),
-                bmin=np.array(bmin), bmax=np.array(bmax))
+    return dict(ref=np.array(ref, np.int32), count=np.array(count, np.int32), box=np.array(box))
+
+
+def depth(wide, root=0):
+    """Number of node levels below and including root."""
+    return 1 + max((depth(wide, int(r)) for r, c in zip(wide["ref"][root], wide["count"][root]) if c == 0),
+                   default=0)

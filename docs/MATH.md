@@ -31,6 +31,11 @@ Surface area heuristic: choose the split minimising $A(L)\,n_L+A(R)\,n_R$.
 Each node stores, for each of the 8 ray-sign octants, the next node on a hit and on a miss, ordered so
 the near child is visited first. Traversal therefore needs no stack.
 
+**Wide BVH (default, width 4).** Binary nodes are merged until each node has up to $W$ children (largest
+surface area is opened first). One step tests all $W$ boxes at once, then pushes the hits on a fixed-size
+stack, farthest first. An entry is skipped when $t_{near}>t_{hit}$. Stack size is at most
+$\text{levels}\times(W-1)+2$.
+
 ## 7. Ray offset
 $$p_{new}=p\pm 64\,\epsilon\,\max(\lVert p\rVert_\infty,\ \sigma)\,n_g,\qquad \epsilon=2^{-23}$$
 $\sigma=\max\left(|A|(|v_0|+|e_1|+|e_2|)+|T|\right)$. The sign follows the outgoing direction.

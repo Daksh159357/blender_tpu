@@ -13,12 +13,12 @@ def timer(out, key):
     out[key] = time.perf_counter() - t
 
 
-def benchmark(extract_fn, settings: RenderSettings, n_warm=5, manager=None):
+def benchmark(extract_fn, settings: RenderSettings, n_warm=5, manager=None, width=4):
     """extract_fn() -> ScenePack. Returns timings in seconds plus metadata."""
     res = {}
     with timer(res, "t_extract"):
         scene = extract_fn()
-    manager = manager or SceneMemoryManager()
+    manager = manager or SceneMemoryManager(width=width)
     with timer(res, "t_upload"):       # includes host BVH build + device_put
         manager.update(scene)
         manager.block_until_ready()

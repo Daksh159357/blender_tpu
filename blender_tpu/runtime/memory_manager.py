@@ -5,7 +5,8 @@ from ..acceleration.compile import compile_static, compile_transforms, compile_l
 
 
 class SceneMemoryManager:
-    def __init__(self, devices=None, budget_fraction=0.7):
+    def __init__(self, devices=None, budget_fraction=0.7, width=4):
+        self.width = width          # BVH branching: 2 (stackless) or e.g. 4, 8, 16, 64
         self.devices = list(devices or detect()[0])
         self.budget_fraction = budget_fraction
         self.resident = [{} for _ in self.devices]
@@ -29,7 +30,7 @@ class SceneMemoryManager:
             dirty = list(h)
         host = {}
         if "static" in dirty:
-            self._static_host = compile_static(scene)
+            self._static_host = compile_static(scene, self.width)
             host.update(self._static_host)
         if "static" in dirty or "transforms" in dirty:
             host.update(compile_transforms(scene, self._static_host))
